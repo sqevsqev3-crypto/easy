@@ -11,6 +11,8 @@ season:
   days-per-season: 6
   enable-snow-piling: true
   max-snow-layers: 4
+  snow-pile-radius: 48
+  snow-blocks-per-second: 80
 
 grave:
   enabled: true
