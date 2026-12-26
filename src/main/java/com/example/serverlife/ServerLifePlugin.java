@@ -97,6 +97,8 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     private int daysPerSeason = 6;
     private boolean enableSnowPiling = true;
     private int maxSnowLayers = 4;
+    private int snowPileRadius = 48;
+    private int snowBlocksPerSecond = 80;
     private boolean graveEnabled = true;
 
     // 계절 및 스폰 상태
@@ -194,6 +196,8 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         daysPerSeason = Math.max(1, cfg.getInt("season.days-per-season", 6));
         enableSnowPiling = cfg.getBoolean("season.enable-snow-piling", true);
         maxSnowLayers = Math.max(1, Math.min(8, cfg.getInt("season.max-snow-layers", 4)));
+        snowPileRadius = Math.max(16, Math.min(96, cfg.getInt("season.snow-pile-radius", 48)));
+        snowBlocksPerSecond = Math.max(12, Math.min(200, cfg.getInt("season.snow-blocks-per-second", 80)));
         graveEnabled = cfg.getBoolean("grave.enabled", true);
     }
 
@@ -1158,43 +1162,57 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         Location loc = player.getLocation();
         World w = loc.getWorld();
         if (w == null) return;
-        // 실내(머리 위 지붕 있음)면 환경 파티클 생략
-        if (w.getHighestBlockYAt(loc) > loc.getBlockY() + 2) return;
+        // 동굴·완전 실내만 생략 (나무 밑·처마 아래에서도 바깥 계절 연출 유지)
+        if (loc.getBlock().getLightFromSky() < 6) return;
 
-        ThreadLocalRandom rng = ThreadLocalRandom.current();
         switch (currentSeason) {
             case SPRING -> {
                 if (todayWeather == WeatherType.CLEAR) {
-                    for (int i = 0; i < 6; i++) {
-                        Location pLoc = loc.clone().add(rng.nextDouble(-10, 10), rng.nextDouble(2.5, 8.0), rng.nextDouble(-10, 10));
-                        player.spawnParticle(Particle.CHERRY_LEAVES, pLoc, 1, 0.3, 0.2, 0.3, 0.02);
-                    }
+                    player.spawnParticle(Particle.CHERRY_LEAVES, loc.clone().add(0, 6.5, 0), 18, 10.0, 3.5, 10.0, 0.02);
+                    player.spawnParticle(Particle.CHERRY_LEAVES, loc.clone().add(0, 9.5, 0), 30, 18.0, 4.5, 18.0, 0.02);
                     if (tickCounter % 3 == 0) {
-                        Location gLoc = loc.clone().add(rng.nextDouble(-7, 7), rng.nextDouble(1.0, 4.0), rng.nextDouble(-7, 7));
-                        player.spawnParticle(Particle.GLOW, gLoc, 1, 0.2, 0.2, 0.2, 0.01);
+                        player.spawnParticle(Particle.GLOW, loc.clone().add(0, 3.5, 0), 6, 12.0, 2.5, 12.0, 0.01);
                     }
                 }
             }
             case SUMMER -> {
                 if (todayWeather == WeatherType.CLEAR && tickCounter % 4 == 0) {
-                    Location gLoc = loc.clone().add(rng.nextDouble(-8, 8), rng.nextDouble(2.0, 5.5), rng.nextDouble(-8, 8));
-                    player.spawnParticle(Particle.END_ROD, gLoc, 1, 0.2, 0.2, 0.2, 0.005);
+                    player.spawnParticle(Particle.END_ROD, loc.clone().add(0, 4.5, 0), 5, 14.0, 3.0, 14.0, 0.005);
                 }
             }
             case AUTUMN -> {
-                // 주황·갈색 낙엽이 한쪽 바람 방향으로 휘날림
                 Particle.DustOptions orange = new Particle.DustOptions(Color.fromRGB(225, 115, 25), 1.3f);
                 Particle.DustOptions brown = new Particle.DustOptions(Color.fromRGB(165, 75, 20), 1.2f);
-                for (int i = 0; i < 7; i++) {
-                    Location pLoc = loc.clone().add(rng.nextDouble(-10, 10), rng.nextDouble(1.5, 7.0), rng.nextDouble(-10, 10));
-                    player.spawnParticle(Particle.DUST, pLoc, 1, 0.5, 0.2, 0.2, 0.04, rng.nextBoolean() ? orange : brown);
-                }
+                player.spawnParticle(Particle.DUST, loc.clone().add(0, 6.0, 0), 22, 13.0, 3.5, 13.0, 0.04, orange);
+                player.spawnParticle(Particle.DUST, loc.clone().add(0, 6.5, 0), 20, 13.0, 3.5, 13.0, 0.04, brown);
             }
             case WINTER -> {
-                int count = (todayWeather == WeatherType.SNOW) ? 18 : 3;
-                for (int i = 0; i < count; i++) {
-                    Location pLoc = loc.clone().add(rng.nextDouble(-12, 12), rng.nextDouble(2.0, 9.0), rng.nextDouble(-12, 12));
-                    player.spawnParticle(Particle.SNOWFLAKE, pLoc, 1, 0.25, 0.1, 0.25, 0.03);
+                if (todayWeather == WeatherType.SNOW) {
+                    BlockData snowBlockData = Material.SNOW_BLOCK.createBlockData();
+                    Particle.DustOptions bigSnow = new Particle.DustOptions(Color.fromRGB(255, 255, 255), 3.0f);
+                    Particle.DustOptions midSnow = new Particle.DustOptions(Color.fromRGB(225, 240, 255), 2.2f);
+                    var dir = loc.getDirection();
+                    Location front = loc.clone().add(dir.getX() * 14.0, 7.5, dir.getZ() * 14.0);
+
+                    // 1) 큰 왕눈송이 (DUST 크기 3.0 / 2.2 - 시야에서 굵게 보이는 층)
+                    player.spawnParticle(Particle.DUST, loc.clone().add(0, 5.5, 0), 35, 10.0, 4.5, 10.0, 0.0, bigSnow);
+                    player.spawnParticle(Particle.DUST, loc.clone().add(0, 9.0, 0), 55, 20.0, 6.0, 20.0, 0.0, bigSnow);
+                    player.spawnParticle(Particle.DUST, front, 40, 13.0, 5.5, 13.0, 0.0, midSnow);
+
+                    // 2) 실제로 위에서 굵게 떨어지는 눈 픽셀 (FALLING_DUST)
+                    player.spawnParticle(Particle.FALLING_DUST, loc.clone().add(0, 8.5, 0), 45, 13.0, 3.0, 13.0, 0.0, snowBlockData);
+                    player.spawnParticle(Particle.FALLING_DUST, loc.clone().add(0, 11.0, 0), 50, 22.0, 4.0, 22.0, 0.0, snowBlockData);
+
+                    // 3) 세밀한 바닐라 눈송이 레이어 (SNOWFLAKE)
+                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 6.5, 0), 30, 9.0, 3.5, 9.0, 0.015);
+                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 10.5, 0), 55, 18.0, 5.0, 18.0, 0.02);
+
+                    // 4) 은은한 눈보라 안개 (CLOUD)
+                    if (tickCounter % 2 == 0) {
+                        player.spawnParticle(Particle.CLOUD, loc.clone().add(0, 3.5, 0), 6, 18.0, 2.5, 18.0, 0.01);
+                    }
+                } else {
+                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 7.0, 0), 10, 14.0, 4.0, 14.0, 0.015);
                 }
             }
         }
@@ -1206,13 +1224,18 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         boolean shouldMelt = (currentSeason == Season.SPRING);
         if (!shouldPile && !shouldMelt) return;
 
+        int nearSamples = Math.max(8, snowBlocksPerSecond / 3);
+        int farSamples = Math.max(12, snowBlocksPerSecond - nearSamples);
         ThreadLocalRandom rng = ThreadLocalRandom.current();
+
         for (Player p : world.getPlayers()) {
             int px = p.getLocation().getBlockX();
             int pz = p.getLocation().getBlockZ();
-            for (int i = 0; i < 12; i++) {
-                int x = px + rng.nextInt(-18, 19);
-                int z = pz + rng.nextInt(-18, 19);
+            int total = nearSamples + farSamples;
+            for (int i = 0; i < total; i++) {
+                int radius = (i < nearSamples) ? 20 : snowPileRadius;
+                int x = px + rng.nextInt(-radius, radius + 1);
+                int z = pz + rng.nextInt(-radius, radius + 1);
                 if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
 
                 Block top = world.getHighestBlockAt(x, z);
@@ -1233,7 +1256,6 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                         above.setType(Material.SNOW, false);
                     }
                 } else {
-                    // 봄철 자연 해빙
                     Block snowBlk = (top.getType() == Material.SNOW) ? top
                             : (above.getType() == Material.SNOW ? above : null);
                     if (snowBlk != null && snowBlk.getBlockData() instanceof Snow snow) {
@@ -1247,6 +1269,17 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                 }
             }
         }
+    }
+
+    private boolean isNaturalSnowSurface(Material m) {
+        if (m.name().endsWith("_LEAVES")) return true;
+        return switch (m) {
+            case GRASS_BLOCK, DIRT, COARSE_DIRT, PODZOL, ROOTED_DIRT,
+                 MOSS_BLOCK, MYCELIUM, MUD,
+                 STONE, DEEPSLATE, ANDESITE, DIORITE, GRANITE, TUFF, CALCITE,
+                 GRAVEL, SAND, RED_SAND, SNOW_BLOCK -> true;
+            default -> false;
+        };
     }
 
     private boolean isNaturalSnowSurface(Material m) {
