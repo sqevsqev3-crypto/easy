@@ -1279,17 +1279,6 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                  STONE, DEEPSLATE, ANDESITE, DIORITE, GRANITE, TUFF, CALCITE,
                  GRAVEL, SAND, RED_SAND, SNOW_BLOCK -> true;
             default -> false;
-        };
-    }
-
-    private boolean isNaturalSnowSurface(Material m) {
-        if (m.name().endsWith("_LEAVES")) return true;
-        return switch (m) {
-            case GRASS_BLOCK, DIRT, COARSE_DIRT, PODZOL, ROOTED_DIRT,
-                 STONE, DEEPSLATE, GRAVEL, SAND, RED_SAND, SNOW_BLOCK -> true;
-            default -> false;
-        };
-    }
 
     // =========================================================================
     // 접속 / 종료
