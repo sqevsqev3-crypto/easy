@@ -1,0 +1,55 @@
+name: ServerLife
+version: 1.0.0
+main: com.example.serverlife.ServerLifePlugin
+api-version: '1.21'
+softdepend: [CustomForge]
+description: 한글 닉네임, 칭호 오라, 무덤, 텔레포트, 사계절 기상청, 자동 랜턴, HUD
+
+commands:
+  랜턴:
+    description: 자동 랜턴 ON/OFF
+    aliases: [lantern]
+  닉네임:
+    description: 한글 닉네임 설정 및 초기화
+    aliases: [nick, nickname]
+  칭호:
+    description: 칭호 및 오라 GUI 열기
+    aliases: [title, titles]
+  칭호관리:
+    description: OP용 칭호 강제 해금/초기화
+    aliases: [titleadmin]
+    permission: serverlife.admin
+  정보:
+    description: 오른쪽 HUD(좌표·시간·계절·오라) ON/OFF
+    aliases: [hud, info]
+  스폰:
+    description: 마을 스폰으로 이동 (5초 딜레이 / 1분 쿨타임)
+    aliases: [spawn]
+  스폰설정:
+    description: OP용 스폰 위치 지정
+    aliases: [setspawn]
+    permission: serverlife.admin
+  홈:
+    description: 저장한 홈으로 이동 (5초 딜레이 / 1분 쿨타임)
+    aliases: [home]
+  홈설정:
+    description: 현재 위치를 홈으로 저장
+    aliases: [sethome]
+  tpa:
+    description: 다른 플레이어에게 이동 요청
+    aliases: [티피, 이동요청]
+  수락:
+    description: 받은 TPA 요청 수락
+    aliases: [tpaccept]
+  거절:
+    description: 받은 TPA 요청 거절
+    aliases: [tpdeny]
+  계절관리:
+    description: OP용 계절/날씨 강제 변경
+    aliases: [seasonadmin]
+    permission: serverlife.admin
+
+permissions:
+  serverlife.admin:
+    description: ServerLife 관리자 권한
+    default: op
