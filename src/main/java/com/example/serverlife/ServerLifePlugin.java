@@ -1279,6 +1279,8 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                  STONE, DEEPSLATE, ANDESITE, DIORITE, GRANITE, TUFF, CALCITE,
                  GRAVEL, SAND, RED_SAND, SNOW_BLOCK -> true;
             default -> false;
+        };
+    }
 
     // =========================================================================
     // 접속 / 종료
