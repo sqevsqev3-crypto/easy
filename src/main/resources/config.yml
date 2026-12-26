@@ -1,0 +1,16 @@
+lantern:
+  light-level: 11
+
+teleport:
+  warmup-seconds: 5
+  cooldown-seconds: 60
+  tpa-expire-seconds: 60
+
+season:
+  world-name: "world"
+  days-per-season: 6
+  enable-snow-piling: true
+  max-snow-layers: 4
+
+grave:
+  enabled: true
