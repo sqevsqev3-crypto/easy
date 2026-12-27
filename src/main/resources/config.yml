@@ -16,3 +16,7 @@ season:
 
 grave:
   enabled: true
+
+# 던전 등 특수 월드에서는 무덤 생성 · 텔레포트 · 계절 적설을 자동 차단합니다.
+excluded-worlds:
+  - "dungeon_world"

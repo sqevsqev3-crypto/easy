@@ -87,6 +87,8 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     };
 
     private NamespacedKey graveTagKey;
+    private NamespacedKey seasonPdcKey;
+    private NamespacedKey weatherPdcKey;
 
     // 설정값
     private int lanternLightLevel = 11;
@@ -100,6 +102,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     private int snowPileRadius = 48;
     private int snowBlocksPerSecond = 80;
     private boolean graveEnabled = true;
+    private final Set<String> excludedWorlds = new HashSet<>();
 
     // 계절 및 스폰 상태
     private Season currentSeason = Season.SPRING;
@@ -136,13 +139,20 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     @Override
     public void onEnable() {
         graveTagKey = new NamespacedKey(this, "grave_id");
+        seasonPdcKey = new NamespacedKey(this, "current_season");
+        weatherPdcKey = new NamespacedKey(this, "current_weather");
         saveDefaultConfig();
         loadSettings();
         loadDataFile();
 
+        World initWorld = getSeasonWorld();
+        if (initWorld != null) {
+            syncSeasonToWorldPdc(initWorld);
+        }
+
         getServer().getPluginManager().registerEvents(this, this);
         String[] cmds = {
-                "랜턴", "닉네임", "칭호", "칭호관리", "정보",
+                "메뉴", "랜턴", "닉네임", "칭호", "칭호관리", "정보",
                 "스폰", "스폰설정", "홈", "홈설정",
                 "tpa", "수락", "거절", "계절관리"
         };
@@ -163,7 +173,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
             setupPlayerHud(p);
         }
 
-        getLogger().info("ServerLife v1.0.0 활성화 완료! 현재 계절: "
+        getLogger().info("ServerLife v1.1.0 (Paper 26.3) 활성화 완료! 현재 계절: "
                 + currentSeason.label + " " + dayInSeason + "일차 (" + todayWeather.label + ")");
     }
 
@@ -199,6 +209,25 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         snowPileRadius = Math.max(16, Math.min(96, cfg.getInt("season.snow-pile-radius", 48)));
         snowBlocksPerSecond = Math.max(12, Math.min(200, cfg.getInt("season.snow-blocks-per-second", 80)));
         graveEnabled = cfg.getBoolean("grave.enabled", true);
+        excludedWorlds.clear();
+        for (String wName : cfg.getStringList("excluded-worlds")) {
+            if (wName != null && !wName.isBlank()) {
+                excludedWorlds.add(wName.toLowerCase(Locale.ROOT));
+            }
+        }
+        if (excludedWorlds.isEmpty()) {
+            excludedWorlds.add("dungeon_world");
+        }
+    }
+
+    private boolean isExcludedWorld(World world) {
+        return world != null && excludedWorlds.contains(world.getName().toLowerCase(Locale.ROOT));
+    }
+
+    private void syncSeasonToWorldPdc(World world) {
+        if (world == null) return;
+        world.getPersistentDataContainer().set(seasonPdcKey, PersistentDataType.STRING, currentSeason.name());
+        world.getPersistentDataContainer().set(weatherPdcKey, PersistentDataType.STRING, todayWeather.name());
     }
 
     private void loadDataFile() {
@@ -601,18 +630,25 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
 
     @EventHandler
     public void onGuiDrag(InventoryDragEvent event) {
-        if (event.getView().getTopInventory().getHolder() instanceof TitleGuiHolder) {
+        InventoryHolder holder = event.getView().getTopInventory().getHolder();
+        if (holder instanceof TitleGuiHolder || holder instanceof MenuGuiHolder) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onGuiClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof TitleGuiHolder)) return;
+        InventoryHolder holder = event.getView().getTopInventory().getHolder();
+        if (!(holder instanceof TitleGuiHolder || holder instanceof MenuGuiHolder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
         if (event.getClickedInventory() == null
                 || !event.getClickedInventory().equals(event.getView().getTopInventory())) return;
+
+        if (holder instanceof MenuGuiHolder) {
+            handleMenuGuiClick(player, event.getSlot(), event.isShiftClick());
+            return;
+        }
 
         int slot = event.getSlot();
         PlayerProfile prof = getProfile(player.getUniqueId());
@@ -813,7 +849,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         Player player = event.getEntity();
         Location base = player.getLocation();
         World world = base.getWorld();
-        if (world == null) return;
+        if (world == null || isExcludedWorld(world)) return;
 
         Location graveLoc = findSafeGraveLocation(base);
         if (graveLoc == null) return;
@@ -959,6 +995,11 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     // =========================================================================
 
     private void startTeleportWarmup(Player player, Location fixedDest, UUID targetPlayerId, String label) {
+        if (isExcludedWorld(player.getWorld()) || (fixedDest != null && isExcludedWorld(fixedDest.getWorld()))) {
+            player.sendMessage(errorMsg("던전 등 특수 월드에서는 텔레포트를 사용할 수 없습니다!"));
+            player.playSound(player.getLocation(), Sound.ENTITY_VILLAGER_NO, 0.7f, 1.0f);
+            return;
+        }
         UUID uuid = player.getUniqueId();
         long now = System.currentTimeMillis();
 
@@ -1065,6 +1106,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         if (lastWorldDay == -1L) {
             lastWorldDay = currentDay;
             applyWeatherToWorld(world, todayWeather);
+            syncSeasonToWorldPdc(world);
             dataDirty = true;
             return;
         }
@@ -1087,6 +1129,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         Season nextDaySeason = (dayInSeason == daysPerSeason) ? currentSeason.next() : currentSeason;
         tomorrowWeather = rollWeatherFor(nextDaySeason);
         applyWeatherToWorld(world, todayWeather);
+        syncSeasonToWorldPdc(world);
         dataDirty = true;
 
         if (broadcast) {
@@ -1158,74 +1201,82 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         }
     }
 
+    private boolean isDryBiome(Location loc) {
+        String key = loc.getBlock().getBiome().getKey().getKey().toUpperCase(Locale.ROOT);
+        return key.contains("DESERT") || key.contains("BADLANDS") || key.contains("SAVANNA");
+    }
+
     private void spawnSeasonAmbient(Player player) {
         Location loc = player.getLocation();
         World w = loc.getWorld();
-        if (w == null) return;
-        // 동굴·완전 실내만 생략 (나무 밑·처마 아래에서도 바깥 계절 연출 유지)
+        if (w == null || isExcludedWorld(w)) return;
+        // 동굴·완전 실내 생략
         if (loc.getBlock().getLightFromSky() < 6) return;
+        long timeOfDay = w.getTime() % 24000L;
+        boolean isNight = timeOfDay >= 12500L && timeOfDay <= 23500L;
 
         switch (currentSeason) {
             case SPRING -> {
                 if (todayWeather == WeatherType.CLEAR) {
-                    player.spawnParticle(Particle.CHERRY_LEAVES, loc.clone().add(0, 6.5, 0), 18, 10.0, 3.5, 10.0, 0.02);
-                    player.spawnParticle(Particle.CHERRY_LEAVES, loc.clone().add(0, 9.5, 0), 30, 18.0, 4.5, 18.0, 0.02);
-                    if (tickCounter % 3 == 0) {
-                        player.spawnParticle(Particle.GLOW, loc.clone().add(0, 3.5, 0), 6, 12.0, 2.5, 12.0, 0.01);
+                    player.spawnParticle(Particle.CHERRY_LEAVES, loc.clone().add(0, 7.0, 0), 14, 12.0, 3.5, 12.0, 0.015);
+                    if (tickCounter % 2 == 0) {
+                        player.spawnParticle(Particle.SPORE_BLOSSOM_AIR, loc.clone().add(0, 4.5, 0), 10, 10.0, 2.5, 10.0, 0.01);
                     }
                 }
             }
             case SUMMER -> {
-                if (todayWeather == WeatherType.CLEAR && tickCounter % 4 == 0) {
-                    player.spawnParticle(Particle.END_ROD, loc.clone().add(0, 4.5, 0), 5, 14.0, 3.0, 14.0, 0.005);
+                if (todayWeather == WeatherType.CLEAR) {
+                    if (isNight) {
+                        // 여름 밤 반딧불이 (네이티브 FIREFLY 파티클!)
+                        if (tickCounter % 2 == 0) {
+                            player.spawnParticle(Particle.FIREFLY, loc.clone().add(0, 2.5, 0), 14, 14.0, 2.5, 14.0, 0.02);
+                        }
+                    } else if (tickCounter % 4 == 0) {
+                        player.spawnParticle(Particle.END_ROD, loc.clone().add(0, 5.5, 0), 4, 14.0, 3.0, 14.0, 0.005);
+                    }
                 }
             }
             case AUTUMN -> {
-                Particle.DustOptions orange = new Particle.DustOptions(Color.fromRGB(225, 115, 25), 1.3f);
-                Particle.DustOptions brown = new Particle.DustOptions(Color.fromRGB(165, 75, 20), 1.2f);
-                player.spawnParticle(Particle.DUST, loc.clone().add(0, 6.0, 0), 22, 13.0, 3.5, 13.0, 0.04, orange);
-                player.spawnParticle(Particle.DUST, loc.clone().add(0, 6.5, 0), 20, 13.0, 3.5, 13.0, 0.04, brown);
+                // 진짜 팔랑팔랑 떨어지는 단풍 3색 낙엽 (네이티브 TINTED_LEAVES!)
+                Color amber = Color.fromRGB(230, 110, 30);
+                Color gold = Color.fromRGB(232, 178, 40);
+                Color crimson = Color.fromRGB(184, 58, 26);
+                player.spawnParticle(Particle.TINTED_LEAVES, loc.clone().add(0, 7.5, 0), 12, 13.0, 3.5, 13.0, 0.02, amber);
+                player.spawnParticle(Particle.TINTED_LEAVES, loc.clone().add(0, 8.0, 0), 10, 14.0, 3.5, 14.0, 0.02, gold);
+                if (tickCounter % 2 == 0) {
+                    player.spawnParticle(Particle.TINTED_LEAVES, loc.clone().add(0, 7.0, 0), 8, 12.0, 3.5, 12.0, 0.02, crimson);
+                }
             }
             case WINTER -> {
+                if (isDryBiome(loc)) return;
                 if (todayWeather == WeatherType.SNOW) {
                     BlockData snowBlockData = Material.SNOW_BLOCK.createBlockData();
-                    Particle.DustOptions bigSnow = new Particle.DustOptions(Color.fromRGB(255, 255, 255), 3.0f);
-                    Particle.DustOptions midSnow = new Particle.DustOptions(Color.fromRGB(225, 240, 255), 2.2f);
-                    var dir = loc.getDirection();
-                    Location front = loc.clone().add(dir.getX() * 14.0, 7.5, dir.getZ() * 14.0);
-
-                    // 1) 큰 왕눈송이 (DUST 크기 3.0 / 2.2 - 시야에서 굵게 보이는 층)
-                    player.spawnParticle(Particle.DUST, loc.clone().add(0, 5.5, 0), 35, 10.0, 4.5, 10.0, 0.0, bigSnow);
-                    player.spawnParticle(Particle.DUST, loc.clone().add(0, 9.0, 0), 55, 20.0, 6.0, 20.0, 0.0, bigSnow);
-                    player.spawnParticle(Particle.DUST, front, 40, 13.0, 5.5, 13.0, 0.0, midSnow);
-
-                    // 2) 실제로 위에서 굵게 떨어지는 눈 픽셀 (FALLING_DUST)
-                    player.spawnParticle(Particle.FALLING_DUST, loc.clone().add(0, 8.5, 0), 45, 13.0, 3.0, 13.0, 0.0, snowBlockData);
-                    player.spawnParticle(Particle.FALLING_DUST, loc.clone().add(0, 11.0, 0), 50, 22.0, 4.0, 22.0, 0.0, snowBlockData);
-
-                    // 3) 세밀한 바닐라 눈송이 레이어 (SNOWFLAKE)
-                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 6.5, 0), 30, 9.0, 3.5, 9.0, 0.015);
-                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 10.5, 0), 55, 18.0, 5.0, 18.0, 0.02);
-
-                    // 4) 은은한 눈보라 안개 (CLOUD)
+                    // 자연스럽게 떨어지는 3단 눈송이 레이어 (정지형 DUST 공 제거로 자연스러움 + 성능 최적화!)
+                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 7.0, 0), 32, 11.0, 4.0, 11.0, 0.02);
+                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 10.5, 0), 42, 18.0, 5.0, 18.0, 0.025);
+                    player.spawnParticle(Particle.WHITE_ASH, loc.clone().add(0, 6.0, 0), 28, 14.0, 4.0, 14.0, 0.03);
                     if (tickCounter % 2 == 0) {
-                        player.spawnParticle(Particle.CLOUD, loc.clone().add(0, 3.5, 0), 6, 18.0, 2.5, 18.0, 0.01);
+                        player.spawnParticle(Particle.FALLING_DUST, loc.clone().add(0, 9.0, 0), 18, 14.0, 3.0, 14.0, 0.0, snowBlockData);
                     }
-                } else {
-                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 7.0, 0), 10, 14.0, 4.0, 14.0, 0.015);
+                } else if (tickCounter % 2 == 0) {
+                    player.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 7.5, 0), 8, 14.0, 4.0, 14.0, 0.015);
                 }
             }
         }
     }
 
     private void processSnowDynamics(World world) {
-        if (!enableSnowPiling) return;
+        if (!enableSnowPiling || isExcludedWorld(world)) return;
         boolean shouldPile = (currentSeason == Season.WINTER && todayWeather == WeatherType.SNOW);
-        boolean shouldMelt = (currentSeason == Season.SPRING);
+        // 봄뿐 아니라 여름/가을에도 미방문 청크의 잔설을 자연스럽게 해빙!
+        boolean shouldMelt = (currentSeason != Season.WINTER);
         if (!shouldPile && !shouldMelt) return;
 
-        int nearSamples = Math.max(8, snowBlocksPerSecond / 3);
-        int farSamples = Math.max(12, snowBlocksPerSecond - nearSamples);
+        int rate = (shouldMelt && currentSeason != Season.SPRING)
+                ? Math.max(16, snowBlocksPerSecond / 2)
+                : snowBlocksPerSecond;
+        int nearSamples = Math.max(8, rate / 3);
+        int farSamples = Math.max(12, rate - nearSamples);
         ThreadLocalRandom rng = ThreadLocalRandom.current();
 
         for (Player p : world.getPlayers()) {
@@ -1242,6 +1293,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                 Block above = top.getRelative(BlockFace.UP);
 
                 if (shouldPile) {
+                    if (isDryBiome(top.getLocation())) continue;
                     if (top.getType() == Material.SNOW && top.getBlockData() instanceof Snow snow) {
                         if (snow.getLayers() < maxSnowLayers) {
                             snow.setLayers(snow.getLayers() + 1);
@@ -1314,6 +1366,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         }
 
         switch (name) {
+            case "메뉴" -> openLifeMenuGui(player);
             case "랜턴" -> {
                 PlayerProfile prof = getProfile(player.getUniqueId());
                 prof.lanternEnabled = !prof.lanternEnabled;
@@ -1376,6 +1429,10 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                 startTeleportWarmup(player, target, null, "마을 스폰");
             }
             case "홈설정" -> {
+                if (isExcludedWorld(player.getWorld())) {
+                    player.sendMessage(errorMsg("던전 등 특수 월드에서는 홈을 저장할 수 없습니다!"));
+                    return true;
+                }
                 PlayerProfile prof = getProfile(player.getUniqueId());
                 prof.homeLocation = player.getLocation().clone();
                 dataDirty = true;
@@ -1511,24 +1568,28 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
             case "맑음", "clear" -> {
                 todayWeather = WeatherType.CLEAR;
                 applyWeatherToWorld(w, todayWeather);
+                syncSeasonToWorldPdc(w);
                 dataDirty = true;
                 admin.sendMessage(plain("[계절관리] 날씨를 '맑음'으로 변경했습니다.", NamedTextColor.GREEN));
             }
             case "비", "rain" -> {
                 todayWeather = WeatherType.RAIN;
                 applyWeatherToWorld(w, todayWeather);
+                syncSeasonToWorldPdc(w);
                 dataDirty = true;
                 admin.sendMessage(plain("[계절관리] 날씨를 '비/소나기'로 변경했습니다.", NamedTextColor.AQUA));
             }
             case "폭우", "storm" -> {
                 todayWeather = WeatherType.STORM;
                 applyWeatherToWorld(w, todayWeather);
+                syncSeasonToWorldPdc(w);
                 dataDirty = true;
                 admin.sendMessage(plain("[계절관리] 날씨를 '폭우와 천둥'으로 변경했습니다.", NamedTextColor.BLUE));
             }
             case "눈", "snow" -> {
                 todayWeather = WeatherType.SNOW;
                 applyWeatherToWorld(w, todayWeather);
+                syncSeasonToWorldPdc(w);
                 dataDirty = true;
                 admin.sendMessage(plain("[계절관리] 날씨를 '함박눈'으로 변경했습니다. (겨울이면 눈이 쌓입니다)", NamedTextColor.WHITE));
             }
@@ -1546,6 +1607,7 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         todayWeather = rollWeatherFor(season);
         tomorrowWeather = rollWeatherFor(season);
         applyWeatherToWorld(w, todayWeather);
+        syncSeasonToWorldPdc(w);
         dataDirty = true;
         Bukkit.broadcast(Component.text("[계절 변경] ", season.color, TextDecoration.BOLD)
                 .append(plain("현재 계절이 ", NamedTextColor.WHITE))
@@ -1753,7 +1815,124 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                              int x, int y, int z, List<ItemStack> items) {
     }
 
+    private void openLifeMenuGui(Player player) {
+        MenuGuiHolder holder = new MenuGuiHolder();
+        Inventory inv = Bukkit.createInventory(holder, 27, plainBold("✦ 서버 생활 통합 메뉴 ✦", NamedTextColor.GOLD));
+        holder.setInventory(inv);
+        renderLifeMenuGui(inv, player);
+        player.openInventory(inv);
+    }
+
+    private void renderLifeMenuGui(Inventory inv, Player player) {
+        ItemStack black = makeIcon(Material.BLACK_STAINED_GLASS_PANE, Component.text(" "), List.of());
+        ItemStack gold = makeIcon(Material.YELLOW_STAINED_GLASS_PANE, Component.text(" "), List.of());
+        for (int i = 0; i < 27; i++) inv.setItem(i, black);
+        inv.setItem(0, gold);
+        inv.setItem(8, gold);
+        inv.setItem(18, gold);
+        inv.setItem(26, gold);
+
+        PlayerProfile prof = getProfile(player.getUniqueId());
+        inv.setItem(10, makeIcon(Material.NAME_TAG, plainBold("칭호 & 오라 관리", NamedTextColor.GOLD), List.of(
+                plain("장착 중: " + (prof.equippedTitle != null ? "[" + prof.equippedTitle.titleName + "]" : "없음"), NamedTextColor.YELLOW),
+                plain("해금 수: " + prof.unlockedTitles.size() + " / " + TitleDef.values().length, NamedTextColor.GRAY),
+                Component.empty(),
+                plain("▶ 클릭하여 칭호 창 열기", NamedTextColor.GREEN)
+        )));
+        inv.setItem(11, makeIcon(prof.lanternEnabled ? Material.LANTERN : Material.SOUL_LANTERN,
+                plainBold("자동 랜턴: " + (prof.lanternEnabled ? "켜짐" : "꺼짐"), prof.lanternEnabled ? NamedTextColor.GREEN : NamedTextColor.GRAY),
+                List.of(
+                        plain("어두운 곳에서 주변을 밝히는 가상 랜턴입니다.", NamedTextColor.GRAY),
+                        plain("▶ 클릭하여 ON / OFF 전환", NamedTextColor.YELLOW)
+                )));
+        inv.setItem(12, makeIcon(prof.hudEnabled ? Material.SPYGLASS : Material.TINTED_GLASS,
+                plainBold("우측 정보 HUD: " + (prof.hudEnabled ? "켜짐" : "꺼짐"), prof.hudEnabled ? NamedTextColor.AQUA : NamedTextColor.GRAY),
+                List.of(
+                        plain("계절·날씨·시각·좌표·오라를 표시합니다.", NamedTextColor.GRAY),
+                        plain("▶ 클릭하여 ON / OFF 전환", NamedTextColor.YELLOW)
+                )));
+        inv.setItem(14, makeIcon(Material.RED_BED, plainBold("내 홈 이동 / 저장", NamedTextColor.GREEN), List.of(
+                plain(prof.homeLocation != null ? "홈이 저장되어 있습니다." : "아직 저장된 홈이 없습니다.", NamedTextColor.GRAY),
+                Component.empty(),
+                plain("▶ 좌클릭: 내 홈으로 이동 (/홈)", NamedTextColor.GREEN),
+                plain("▶ Shift+클릭: 현재 위치를 홈으로 저장", NamedTextColor.YELLOW)
+        )));
+        inv.setItem(15, makeIcon(Material.COMPASS, plainBold("마을 스폰 이동", NamedTextColor.AQUA), List.of(
+                plain("마을 중앙 NPC 광장으로 이동합니다.", NamedTextColor.GRAY),
+                plain("▶ 클릭하여 5초 뒤 스폰 이동 (/스폰)", NamedTextColor.GREEN)
+        )));
+        inv.setItem(16, makeIcon(Material.CLOCK, plainBold("기상청 · " + currentSeason.label + " " + dayInSeason + "일차", currentSeason.color), List.of(
+                plain("오늘 날씨: " + todayWeather.label, NamedTextColor.WHITE),
+                plain("내일 예보: " + tomorrowWeather.label, NamedTextColor.AQUA),
+                plain("※ 계절은 상점·주식 뉴스와 자동 연계됩니다!", NamedTextColor.GOLD)
+        )));
+        inv.setItem(22, makeIcon(Material.BARRIER, plainBold("닫기", NamedTextColor.RED), List.of()));
+    }
+
+    private void handleMenuGuiClick(Player player, int slot, boolean shift) {
+        PlayerProfile prof = getProfile(player.getUniqueId());
+        switch (slot) {
+            case 10 -> openTitleGui(player);
+            case 11 -> {
+                prof.lanternEnabled = !prof.lanternEnabled;
+                dataDirty = true;
+                if (!prof.lanternEnabled) clearLantern(player);
+                player.playSound(player.getLocation(), Sound.BLOCK_LEVER_CLICK, 0.7f, prof.lanternEnabled ? 1.3f : 0.8f);
+                renderLifeMenuGui(player.getOpenInventory().getTopInventory(), player);
+            }
+            case 12 -> {
+                prof.hudEnabled = !prof.hudEnabled;
+                dataDirty = true;
+                setupPlayerHud(player);
+                player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+                renderLifeMenuGui(player.getOpenInventory().getTopInventory(), player);
+            }
+            case 14 -> {
+                if (shift) {
+                    if (isExcludedWorld(player.getWorld())) {
+                        player.sendMessage(errorMsg("특수 월드에서는 홈을 저장할 수 없습니다!"));
+                        return;
+                    }
+                    prof.homeLocation = player.getLocation().clone();
+                    dataDirty = true;
+                    player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 1.2f);
+                    player.sendMessage(Component.text("[홈 설정] ", NamedTextColor.GREEN, TextDecoration.BOLD)
+                            .append(plain("현재 위치를 내 홈으로 저장했습니다!", NamedTextColor.WHITE)));
+                    renderLifeMenuGui(player.getOpenInventory().getTopInventory(), player);
+                } else {
+                    player.closeInventory();
+                    if (prof.homeLocation == null || prof.homeLocation.getWorld() == null) {
+                        player.sendMessage(errorMsg("저장된 홈이 없습니다! Shift+클릭 또는 /홈설정 으로 지정하세요."));
+                    } else {
+                        startTeleportWarmup(player, prof.homeLocation, null, "내 홈");
+                    }
+                }
+            }
+            case 15 -> {
+                player.closeInventory();
+                Location target = (spawnLocation != null) ? spawnLocation : player.getWorld().getSpawnLocation();
+                startTeleportWarmup(player, target, null, "마을 스폰");
+            }
+            case 22 -> player.closeInventory();
+            default -> {
+            }
+        }
+    }
+
     private static final class TitleGuiHolder implements InventoryHolder {
+        private Inventory inventory;
+
+        void setInventory(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private static final class MenuGuiHolder implements InventoryHolder {
         private Inventory inventory;
 
         void setInventory(Inventory inventory) {

@@ -1,11 +1,14 @@
 name: ServerLife
-version: 1.0.0
+version: '1.1.0'
 main: com.example.serverlife.ServerLifePlugin
-api-version: '1.21'
+api-version: '26.3'
 softdepend: [CustomForge]
-description: 한글 닉네임, 칭호 오라, 무덤, 텔레포트, 사계절 기상청, 자동 랜턴, HUD
+description: 한글 닉네임, 칭호 오라, 무덤, 텔레포트, 자연 사계절 기상청, 자동 랜턴, HUD, 생활 메뉴
 
 commands:
+  메뉴:
+    description: 서버 생활 통합 메뉴 GUI 열기
+    aliases: [menu]
   랜턴:
     description: 자동 랜턴 ON/OFF
     aliases: [lantern]
