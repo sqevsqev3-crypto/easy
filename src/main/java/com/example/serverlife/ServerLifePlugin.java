@@ -1835,50 +1835,49 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
         player.openInventory(inv);
     }
 
+    private ItemStack makeUiIcon(Material fallback, String modelId, Component name, List<Component> lore) {
+        ItemStack stack = makeIcon(fallback, name, lore);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null && modelId != null && !modelId.isBlank()) {
+            meta.setItemModel(new NamespacedKey("customforge", modelId));
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
     private void renderLifeMenuGui(Inventory inv, Player player) {
+        inv.clear();
         ItemStack black = makeIcon(Material.BLACK_STAINED_GLASS_PANE, Component.text(" "), List.of());
-        ItemStack gold = makeIcon(Material.YELLOW_STAINED_GLASS_PANE, Component.text(" "), List.of());
-        for (int i = 0; i < 27; i++) inv.setItem(i, black);
-        inv.setItem(0, gold);
-        inv.setItem(8, gold);
-        inv.setItem(18, gold);
-        inv.setItem(26, gold);
+        for (int i = 0; i < 9; i++) inv.setItem(i, black);
+        for (int i = 18; i < 27; i++) inv.setItem(i, black);
 
         PlayerProfile prof = getProfile(player.getUniqueId());
-        inv.setItem(10, makeIcon(Material.NAME_TAG, plainBold("칭호 & 오라 관리", NamedTextColor.GOLD), List.of(
-                plain("장착 중: " + (prof.equippedTitle != null ? "[" + prof.equippedTitle.titleName + "]" : "없음"), NamedTextColor.YELLOW),
-                plain("해금 수: " + prof.unlockedTitles.size() + " / " + TitleDef.values().length, NamedTextColor.GRAY),
-                Component.empty(),
-                plain("▶ 클릭하여 칭호 창 열기", NamedTextColor.GREEN)
+        inv.setItem(10, makeIcon(Material.NAME_TAG, plainBold("칭호 & 오라", NamedTextColor.GOLD), List.of(
+                plain("장착: " + (prof.equippedTitle != null ? "[" + prof.equippedTitle.titleName + "]" : "없음"), NamedTextColor.YELLOW),
+                plain("해금: " + prof.unlockedTitles.size() + " / " + TitleDef.values().length, NamedTextColor.GRAY),
+                plain("▶ 클릭하여 변경", NamedTextColor.GREEN)
         )));
         inv.setItem(11, makeIcon(prof.lanternEnabled ? Material.LANTERN : Material.SOUL_LANTERN,
-                plainBold("자동 랜턴: " + (prof.lanternEnabled ? "켜짐" : "꺼짐"), prof.lanternEnabled ? NamedTextColor.GREEN : NamedTextColor.GRAY),
-                List.of(
-                        plain("어두운 곳에서 주변을 밝히는 가상 랜턴입니다.", NamedTextColor.GRAY),
-                        plain("▶ 클릭하여 ON / OFF 전환", NamedTextColor.YELLOW)
-                )));
+                plainBold("자동 랜턴: " + (prof.lanternEnabled ? "ON" : "OFF"), prof.lanternEnabled ? NamedTextColor.GREEN : NamedTextColor.GRAY),
+                List.of(plain("▶ 클릭하여 전환", NamedTextColor.YELLOW))));
         inv.setItem(12, makeIcon(prof.hudEnabled ? Material.SPYGLASS : Material.TINTED_GLASS,
-                plainBold("우측 정보 HUD: " + (prof.hudEnabled ? "켜짐" : "꺼짐"), prof.hudEnabled ? NamedTextColor.AQUA : NamedTextColor.GRAY),
-                List.of(
-                        plain("계절·날씨·시각·좌표·오라를 표시합니다.", NamedTextColor.GRAY),
-                        plain("▶ 클릭하여 ON / OFF 전환", NamedTextColor.YELLOW)
-                )));
+                plainBold("정보 HUD: " + (prof.hudEnabled ? "ON" : "OFF"), prof.hudEnabled ? NamedTextColor.AQUA : NamedTextColor.GRAY),
+                List.of(plain("▶ 클릭하여 전환", NamedTextColor.YELLOW))));
+        inv.setItem(13, makeUiIcon(Material.NETHER_STAR, "ui_dungeon", plainBold("던전 & 파티 (/던전)", NamedTextColor.LIGHT_PURPLE), List.of(
+                plain("보스 던전 · 파티 · 스탯 메뉴를 엽니다.", NamedTextColor.GRAY),
+                plain("▶ 클릭하여 실행", NamedTextColor.GREEN)
+        )));
         inv.setItem(14, makeIcon(Material.RED_BED, plainBold("내 홈 이동 / 저장", NamedTextColor.GREEN), List.of(
-                plain(prof.homeLocation != null ? "홈이 저장되어 있습니다." : "아직 저장된 홈이 없습니다.", NamedTextColor.GRAY),
-                Component.empty(),
-                plain("▶ 좌클릭: 내 홈으로 이동 (/홈)", NamedTextColor.GREEN),
-                plain("▶ Shift+클릭: 현재 위치를 홈으로 저장", NamedTextColor.YELLOW)
+                plain("좌클릭: 홈 이동 · Shift+클릭: 위치 저장", NamedTextColor.YELLOW)
         )));
         inv.setItem(15, makeIcon(Material.COMPASS, plainBold("마을 스폰 이동", NamedTextColor.AQUA), List.of(
-                plain("마을 중앙 NPC 광장으로 이동합니다.", NamedTextColor.GRAY),
-                plain("▶ 클릭하여 5초 뒤 스폰 이동 (/스폰)", NamedTextColor.GREEN)
+                plain("마을 중앙 NPC 광장으로 이동", NamedTextColor.GRAY)
         )));
-        inv.setItem(16, makeIcon(Material.CLOCK, plainBold("기상청 · " + currentSeason.label + " " + dayInSeason + "일차", currentSeason.color), List.of(
-                plain("오늘 날씨: " + todayWeather.label, NamedTextColor.WHITE),
-                plain("내일 예보: " + tomorrowWeather.label, NamedTextColor.AQUA),
-                plain("※ 계절은 상점·주식 뉴스와 자동 연계됩니다!", NamedTextColor.GOLD)
+        inv.setItem(16, makeUiIcon(Material.CLOCK, "ui_news", plainBold("기상청 · " + currentSeason.label + " " + dayInSeason + "일차", currentSeason.color), List.of(
+                plain("오늘: " + todayWeather.label + " · 내일: " + tomorrowWeather.label, NamedTextColor.WHITE),
+                plain("계절 맞춤 뉴스가 상점/주식에 자동 연동됩니다.", NamedTextColor.GRAY)
         )));
-        inv.setItem(22, makeIcon(Material.BARRIER, plainBold("닫기", NamedTextColor.RED), List.of()));
+        inv.setItem(22, makeUiIcon(Material.BARRIER, "ui_close", plainBold("닫기", NamedTextColor.RED), List.of()));
     }
 
     private void handleMenuGuiClick(Player player, int slot, boolean shift) {
@@ -1898,6 +1897,10 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
                 setupPlayerHud(player);
                 player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
                 renderLifeMenuGui(player.getOpenInventory().getTopInventory(), player);
+            }
+            case 13 -> {
+                player.closeInventory();
+                player.performCommand("던전");
             }
             case 14 -> {
                 if (shift) {
