@@ -60,6 +60,7 @@ import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -1171,11 +1172,21 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     private WeatherType rollWeatherFor(Season season) {
         double r = ThreadLocalRandom.current().nextDouble();
         return switch (season) {
-            case SPRING -> (r < 0.28) ? WeatherType.RAIN : WeatherType.CLEAR;
-            case SUMMER -> (r < 0.25) ? WeatherType.STORM : (r < 0.45 ? WeatherType.RAIN : WeatherType.CLEAR);
-            case AUTUMN -> (r < 0.25) ? WeatherType.RAIN : WeatherType.CLEAR;
-            case WINTER -> (r < 0.45) ? WeatherType.SNOW : WeatherType.CLEAR;
+            case SPRING -> (r < 0.18) ? WeatherType.RAIN : WeatherType.CLEAR;
+            case SUMMER -> (r < 0.10) ? WeatherType.STORM : (r < 0.22 ? WeatherType.RAIN : WeatherType.CLEAR);
+            case AUTUMN -> (r < 0.18) ? WeatherType.RAIN : WeatherType.CLEAR;
+            case WINTER -> (r < 0.38) ? WeatherType.SNOW : WeatherType.CLEAR;
         };
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVanillaWeatherChange(WeatherChangeEvent event) {
+        World seasonWorld = getSeasonWorld();
+        if (seasonWorld == null || !event.getWorld().equals(seasonWorld)) return;
+        // 기상청이 맑음/함박눈으로 지정한 날 바닐라 랜덤 비가 끼어드는 현상 차단!
+        if (event.toWeatherState() && (todayWeather == WeatherType.CLEAR || todayWeather == WeatherType.SNOW)) {
+            event.setCancelled(true);
+        }
     }
 
     private void applyWeatherToWorld(World world, WeatherType type) {
@@ -1604,7 +1615,8 @@ public final class ServerLifePlugin extends JavaPlugin implements Listener, Comm
     private void setSeasonForced(World w, Season season) {
         currentSeason = season;
         dayInSeason = 1;
-        todayWeather = rollWeatherFor(season);
+        // 계절 강제 전환 시 첫날은 항상 맑음으로 시작해 계절 연출을 바로 감상할 수 있게 보장!
+        todayWeather = WeatherType.CLEAR;
         tomorrowWeather = rollWeatherFor(season);
         applyWeatherToWorld(w, todayWeather);
         syncSeasonToWorldPdc(w);
